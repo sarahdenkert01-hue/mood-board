@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Calm Canvas Builder</title>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/fabric.js/5.3.0/fabric.min.js"></script>
+
+<style>
+body {
+  margin: 0;
+  font-family: Arial;
+  display: flex;
+  height: 100vh;
+  background: linear-gradient(135deg, #fce4ec, #ede7f6);
+}
+
+.sidebar {
+  width: 260px;
+  background: white;
+  padding: 12px;
+  overflow-y: auto;
+}
+
+.canvas-container {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+canvas {
+  border-radius: 10px;
+  background: white;
+}
+
+.item {
+  background: #fafafa;
+  padding: 10px;
+  margin: 8px 0;
+  border-radius: 10px;
+  cursor: grab;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.05);
+}
+
+button {
+  margin: 3px;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #d1c4e9, #f8bbd0);
+  cursor: pointer;
+}
+
+input {
+  width: 100%;
+  padding: 6px;
+  margin-bottom: 10px;
+}
+</style>
+</head>
+
+<body>
+
+<div class="sidebar">
+  <input id="search" placeholder="Search..." onkeyup="filterGallery()" />
+
+  <div>
+    <button onclick="setCategory('affirmations')">Affirmations</button>
+    <button onclick="setCategory('prompts')">Prompts</button>
+    <button onclick="setCategory('images')">Images</button>
+    <button onclick="setCategory('templates')">Templates</button>
+  </div>
+
+  <div id="gallery"></div>
+
+  <hr>
+
+  <button onclick="undo()">Undo</button>
+  <button onclick="redo()">Redo</button>
+
+  <button onclick="bringToFront()">Front</button>
+  <button onclick="sendToBack()">Back</button>
+
+  <button onclick="exportPNG()">Export PNG</button>
+  <button onclick="saveBoard()">Save</button>
+  <button onclick="loadBoard()">Load</button>
+</div>
+
+<div class="canvas-container">
+  <canvas id="canvas" width="800" height="600"></canvas>
+</div>
+
+<script>
+const canvas = new fabric.Canvas('canvas');
+
+let currentCategory = "affirmations";
+
+const galleryData = {
+  affirmations: ["I am safe", "This will pass", "I am enough"],
+  prompts: ["What do I need?", "What am I feeling?"],
+  images: [
+    "https://images.unsplash.com/photo-1507525428034-b723cf961d3e"
+  ],
+  templates: [
+    {
+      name: "Reset",
+      items: ["Breathe", "You are safe"]
+    }
+  ]
+};
+
+let undoStack = [];
+let redoStack = [];
+
+function saveState() {
+  redoStack = [];
+  undoStack.push(JSON.stringify(canvas));
+}
+
+canvas.on('object:added', saveState);
+canvas.on('object:modified', saveState);
+canvas.on('object:removed', saveState);
+
+function undo() {
+  if (!undoStack.length) return;
+  redoStack.push(JSON.stringify(canvas));
+  canvas.loadFromJSON(undoStack.pop(), canvas.renderAll.bind(canvas));
+}
+
+function redo() {
+  if (!redoStack.length) return;
+  undoStack.push(JSON.stringify(canvas));
+  canvas.loadFromJSON(redoStack.pop(), canvas.renderAll.bind(canvas));
+}
+
+function setCategory(cat) {
+  currentCategory = cat;
+  renderGallery();
+}
+
+function renderGallery() {
+  const g = document.getElementById("gallery");
+  g.innerHTML = "";
+
+  galleryData[currentCategory].forEach(item => {
+    const div = document.createElement("div");
+    div.className = "item";
+    div.draggable = true;
+
+    if (typeof item === "string") {
+      div.innerText = item;
+    } else {
+      div.innerText = item.name;
+    }
+
+    div.ondragstart = (e) => {
+      e.dataTransfer.setData("text", JSON.stringify(item));
+      e.dataTransfer.setData("type", currentCategory);
+    };
+
+    div.onclick = () => addItem(item);
+
+    g.appendChild(div);
+  });
+}
+
+function addItem(item) {
+  if (typeof item === "string") {
+    const text = new fabric.Textbox(item, { left: 100, top: 100, width: 200 });
+    canvas.add(text);
+  } else if (item.name) {
+    item.items.forEach((t, i) => {
+      const text = new fabric.Textbox(t, {
+        left: 100,
+        top: 100 + i * 50,
+        width: 250
+      });
+      canvas.add(text);
+    });
+  } else {
+    fabric.Image.fromURL(item, img => {
+      img.scaleToWidth(200);
+      canvas.add(img);
+    });
+  }
+}
+
+canvas.on("drop", function(e) {
+  const pointer = canvas.getPointer(e.e);
+  const data = e.e.dataTransfer.getData("text");
+  const type = e.e.dataTransfer.getData("type");
+
+  const item = JSON.parse(data);
+
+  if (type === "images") {
+    fabric.Image.fromURL(item, img => {
+      img.set({ left: pointer.x, top: pointer.y });
+      canvas.add(img);
+    });
+  } else {
+    const text = new fabric.Textbox(item, {
+      left: pointer.x,
+      top: pointer.y,
+      width: 200
+    });
+    canvas.add(text);
+  }
+});
+
+canvas.allowTouchScrolling = true;
+
+function bringToFront() {
+  const obj = canvas.getActiveObject();
+  if (obj) canvas.bringToFront(obj);
+}
+
+function sendToBack() {
+  const obj = canvas.getActiveObject();
+  if (obj) canvas.sendToBack(obj);
+}
+
+function exportPNG() {
+  const data = canvas.toDataURL({ format: 'png' });
+  const a = document.createElement('a');
+  a.href = data;
+  a.download = "canvas.png";
+  a.click();
+}
+
+function saveBoard() {
+  localStorage.setItem("board", JSON.stringify(canvas));
+}
+
+function loadBoard() {
+  const data = localStorage.getItem("board");
+  if (data) {
+    canvas.loadFromJSON(data, canvas.renderAll.bind(canvas));
+  }
+}
+
+function filterGallery() {
+  const query = document.getElementById("search").value.toLowerCase();
+  const g = document.getElementById("gallery");
+  g.innerHTML = "";
+
+  galleryData[currentCategory]
+    .filter(i => typeof i === "string" && i.toLowerCase().includes(query))
+    .forEach(item => {
+      const div = document.createElement("div");
+      div.className = "item";
+      div.innerText = item;
+      div.onclick = () => addItem(item);
+      g.appendChild(div);
+    });
+}
+
+renderGallery();
+</script>
+
+</body>
+</html>
